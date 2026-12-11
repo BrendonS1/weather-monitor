@@ -246,7 +246,7 @@
           <div><span class="lbl">Temp / dew point</span><span class="num" id="cTemp">--</span><span class="sub" id="cTempSub">&nbsp;</span></div>
           <div><span class="lbl">Cloud base (est.)</span><span class="num" id="cCloud">--</span><span class="sub" id="cCloudSub">&nbsp;</span></div>
           <div><span class="lbl">Density altitude</span><span class="num" id="cDA">--</span><span class="sub">Field 212 ft</span></div>
-          <div><span class="lbl">Rain today</span><span class="num" id="cRain">--</span><span class="sub" id="cRainSub">&nbsp;</span></div>
+          <div><span class="lbl">Rain, last 24h</span><span class="num" id="cRain">--</span><span class="sub" id="cRainSub">&nbsp;</span></div>
           <div><span class="lbl">Today</span><span class="num" id="cToday">--</span><span class="sub" id="cTodaySub">&nbsp;</span></div>
         </div>
         <p class="note">MSL pressure is not a certified QNH source. Cloud base and density altitude are estimates.</p>
@@ -429,7 +429,8 @@
     const stale = ageMin >= 15;
 
     const dirM = t2m(Number(data.wind0dir));
-    const trendM = (data.winddirtrend || []).map(d => t2m(Number(d)));
+    // Gaps in the station's minute data arrive as null; skip them.
+    const trendM = (data.winddirtrend || []).filter(d => d != null && d !== '').map(d => t2m(Number(d)));
     const avg = r(Number(data.wind0avgwind));
     const gust = r(Number(data.wind0windmax10));
     const gusting = gust - avg > 5;
@@ -530,7 +531,7 @@
     set('hWD', `${data.winddm}`);
     set('hWM', `${data.windmm}`);
     set('hRD', `${data.rainds}`);
-    set('hRM', `${data.rainms}`);
+    set('hRM', data.rainms == null ? '–' : `${data.rainms}`); // not on the station's new page
     set('hPD', `${r(data.pressdm)}/${r(data.pressdmin)}`);
     fillFromLog();
 
