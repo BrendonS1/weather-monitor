@@ -2,6 +2,11 @@
 """
 Weather Data Monitor for weather.nsac.co.nz
 Monitors NEmetData.txt file and stores changes to PostgreSQL database
+
+The station stopped publishing NEmetData.txt when weather.nsac.co.nz was
+rebuilt in December 2026. The proxy (proxy-server.js + nsac-feed.js) now
+rebuilds it in the old JSON shape from the new live page, so this monitor
+reads it through the proxy. Override with FEED_URL if needed.
 """
 
 import psycopg2
@@ -16,7 +21,11 @@ from pathlib import Path
 
 # Configuration
 CONFIG = {
-    'url': 'http://weather.nsac.co.nz/NEmetData.txt',
+    'url': os.environ.get(
+        'FEED_URL',
+        'https://weather-monitor-proxy-production.up.railway.app/'
+        '?url=http%3A%2F%2Fweather.nsac.co.nz%2FNEmetData.txt'
+    ),
     'database_url': os.environ.get('DATABASE_URL'),  # Render provides this automatically
     'check_interval': 30,  # seconds (30 = 30 seconds) - CHANGE THIS AS NEEDED
     'timeout': 30,  # request timeout in seconds
@@ -108,12 +117,10 @@ class WeatherMonitor:
     def fetch_data(self):
         """Fetch data from the weather URL"""
         try:
-            # Add cache-busting timestamp
-            timestamp = int(time.time() * 1000)
-            url_with_timestamp = f"{self.url}?t={timestamp}"
-            
+            # Add cache-busting timestamp (the feed URL may already have a query string)
             response = requests.get(
-                url_with_timestamp,
+                self.url,
+                params={'t': int(time.time() * 1000)},
                 timeout=self.config['timeout']
             )
             response.raise_for_status()

@@ -4,6 +4,7 @@
 const http = require('http');
 const https = require('https');
 const url = require('url');
+const { legacyBuilder, buildLegacy, LIVE_URL } = require('./nsac-feed');
 
 // Render provides PORT via environment variable
 const PORT = process.env.PORT || 3000;
@@ -180,6 +181,41 @@ const server = http.createServer((req, res) => {
         
         res.writeHead(200, headers);
         res.end(cached.data);
+        return;
+    }
+
+    // The station's old data files no longer exist (site rebuilt Dec 2026).
+    // Rebuild them from the new live page so existing clients keep working.
+    if (legacyBuilder(targetUrl)) {
+        console.log(`Rebuilding ${targetUrl} from ${LIVE_URL}`);
+        buildLegacy(targetUrl).then((json) => {
+            const body = Buffer.from(json, 'utf8');
+            setCachedData(targetUrl, body, false, 'application/json; charset=utf-8');
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Access-Control-Allow-Origin': '*',
+                'Access-Control-Allow-Methods': 'GET, OPTIONS',
+                'Cache-Control': 'public, max-age=60',
+                'X-Cache': 'MISS'
+            });
+            res.end(body);
+        }).catch((err) => {
+            console.error(`Could not rebuild ${targetUrl}:`, err.message);
+            const stale = cache.get(getCacheKey(targetUrl));
+            if (stale) {
+                res.writeHead(200, {
+                    'Content-Type': stale.contentType,
+                    'Access-Control-Allow-Origin': '*',
+                    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+                    'Cache-Control': 'public, max-age=60',
+                    'X-Cache': 'STALE'
+                });
+                res.end(stale.data);
+                return;
+            }
+            res.writeHead(502, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
+            res.end(`Could not read the station page: ${err.message}`);
+        });
         return;
     }
 
