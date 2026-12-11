@@ -7,11 +7,17 @@
 //
 // This module reads that fragment and produces JSON in the same shape as the
 // old files, so the site, the traffic map and the database monitor keep working
-// unchanged. Keys the new page doesn't publish are simply left out.
+// unchanged. Keys the new page doesn't publish are simply left out, except
+// rain0total, which comes from the station's WeatherLink data (see below).
 
 const https = require('https');
 
 const LIVE_URL = 'https://weather.nsac.co.nz/?handler=Live';
+// Same station's WeatherLink widget data. Used only for the running rain total,
+// which the club page doesn't publish. Unofficial endpoint, so it's optional:
+// if it fails or goes stale the feed is built without it.
+const WEATHERLINK_URL = 'https://www.weatherlink.com/embeddablePage/getData/1f656e0f238e42d59f0a6e5534af8cb2';
+const WEATHERLINK_MAX_AGE = 15 * 60 * 1000;
 const VARIATION = 19; // NZNE, degrees east. The new page shows magnetic; the old feed was true.
 
 // Old URLs (as the clients still request them) -> builder.
@@ -239,11 +245,37 @@ function toCamInfo() {
     return { TimeStamp: null, Cameras: [] };
 }
 
+// WeatherLink's seasonalRain -> rain0total, the running total the database
+// uses for rain totals. It resets once a season; the history API already
+// ignores negative steps, so a reset doesn't produce bogus rain.
+function weatherLinkRain(json, now = Date.now()) {
+    const d = JSON.parse(json);
+    if (d.rainUnits !== 'mm') throw new Error(`WeatherLink rain units are ${d.rainUnits}, expected mm`);
+    if (!(now - Number(d.lastReceived) < WEATHERLINK_MAX_AGE)) throw new Error('WeatherLink data is stale');
+    const total = num(d.seasonalRain);
+    if (total == null) throw new Error('WeatherLink has no seasonalRain');
+    return total;
+}
+
 async function buildLegacy(targetUrl) {
     const builder = legacyBuilder(targetUrl);
     if (!builder) return null;
-    const html = await fetchText(LIVE_URL + '&_=' + Date.now());
-    return JSON.stringify(builder(html));
+    if (builder !== toMetData) {
+        return JSON.stringify(builder(await fetchText(LIVE_URL + '&_=' + Date.now())));
+    }
+    const [club, wl] = await Promise.allSettled([
+        fetchText(LIVE_URL + '&_=' + Date.now()),
+        fetchText(WEATHERLINK_URL),
+    ]);
+    if (club.status === 'rejected') throw club.reason;
+    const out = toMetData(club.value);
+    try {
+        if (wl.status === 'rejected') throw wl.reason;
+        out.rain0total = weatherLinkRain(wl.value);
+    } catch (err) {
+        console.warn('WeatherLink rain total unavailable:', err.message);
+    }
+    return JSON.stringify(out);
 }
 
-module.exports = { legacyBuilder, buildLegacy, toMetData, toNotice, toCamInfo, LIVE_URL };
+module.exports = { legacyBuilder, buildLegacy, toMetData, toNotice, toCamInfo, weatherLinkRain, LIVE_URL, WEATHERLINK_URL };
