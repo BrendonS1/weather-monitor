@@ -307,10 +307,8 @@
               <span class="lbl gusty" data-f="crossGust"></span>
             </div>
           </div>
-          <p class="note">Runway 09/27 is only available to some aircraft.</p>
         </div>
         <div class="rwy-block" id="rwyMain">
-          <p class="lbl rwy-sub" hidden>Best of 03/21</p>
           <div class="runway">
             <span class="rwy-num num" data-f="num" id="rwyNum">--</span>
             <div class="comp">
@@ -596,7 +594,6 @@
     const cross = stale || avg < 1 ? null : score(CROSS_RUNWAYS);
     const showCross = !!(cross && main && r(cross.c.along) > r(main.c.along));
     $('rwyCross').hidden = !showCross;
-    document.querySelector('#rwyMain .rwy-sub').hidden = !showCross;
     if (showCross) fillRwy($('rwyCross'), cross);
     fillRwy($('rwyMain'), main);
 
