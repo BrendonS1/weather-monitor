@@ -85,6 +85,7 @@
   .cond { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .cond > div { display: flex; flex-direction: column; gap: 2px; background: var(--paper); border-radius: 4px; padding: 10px 12px; }
   .cond .num { font-size: 28px; line-height: 1.15; }
+  .cond .num small { font-size: 16px; font-weight: 600; }
   .cond .sub { font-size: 14px; color: var(--muted); }
 
   /* Charts */
@@ -217,7 +218,7 @@
       <div class="readout">
         <p class="big num" id="windBig">&nbsp;</p>
         <p class="gust" id="windGust">&nbsp;</p>
-        <p class="lbl">Degrees magnetic, 2 minute average</p>
+        <p class="lbl">Degrees magnetic, 10 minute average</p>
       </div>
     </section>
 
@@ -246,7 +247,7 @@
           <div><span class="lbl">Temp / dew point</span><span class="num" id="cTemp">--</span><span class="sub" id="cTempSub">&nbsp;</span></div>
           <div><span class="lbl">Cloud base (est.)</span><span class="num" id="cCloud">--</span><span class="sub" id="cCloudSub">&nbsp;</span></div>
           <div><span class="lbl">Density altitude</span><span class="num" id="cDA">--</span><span class="sub">Field 212 ft</span></div>
-          <div><span class="lbl">Rain, last 24h</span><span class="num" id="cRain">--</span><span class="sub" id="cRainSub">&nbsp;</span></div>
+          <div><span class="lbl">Rain rate</span><span class="num" id="cRain">--</span><span class="sub" id="cRainSub">&nbsp;</span></div>
           <div><span class="lbl">Today</span><span class="num" id="cToday">--</span><span class="sub" id="cTodaySub">&nbsp;</span></div>
         </div>
         <p class="note">MSL pressure is not a certified QNH source. Cloud base and density altitude are estimates.</p>
@@ -457,7 +458,9 @@
 
     // Wind instrument
     const arrow = $('windArrow');
-    const range = stale ? null : dirRange(trendM.slice(0, 10));
+    let range = stale ? null : dirRange(trendM.slice(0, 10));
+    // "Varying 260° to 260°" says nothing, so only show a range that actually spans something.
+    if (range && fmtDir(range[0]) === fmtDir(range[1])) range = null;
     if (stale || avg < 1) {
       arrow.setAttribute('visibility', 'hidden');
       $('varArc').setAttribute('d', '');
@@ -514,11 +517,13 @@
       const da = pa + 118.8 * (temp - isa);
       set('cDA', `${(r(da / 50) * 50).toLocaleString('en-NZ')} ft`);
     } else set('cDA', '--');
-    set('cRain', `${data.rainds} mm`);
-    let rainSub = '';
-    if (!stale && rate > 0) rainSub = `Raining ${rate.toFixed(1)} mm/h`;
-    else if (data.rainlast) rainSub = `Last rain ${parseInt(data.rainlast.substr(6, 2), 10)}/${parseInt(data.rainlast.substr(4, 2), 10)}`;
-    set('cRainSub', rainSub || ' ');
+    // Rain: the rate now, then the last 24 hours, then when it last rained if it isn't raining now.
+    const rainParts = [];
+    if (!stale && rate > 0) rainParts.push(rate < 2.5 ? 'Light' : rate < 7.6 ? 'Moderate' : 'Heavy');
+    if (data.rainds != null && data.rainds !== '') rainParts.push(`${data.rainds} mm in 24 h`);
+    if ((stale || rate <= 0) && data.rainlast) rainParts.push(`last rain ${parseInt(data.rainlast.substr(6, 2), 10)}/${parseInt(data.rainlast.substr(4, 2), 10)}`);
+    $('cRain').innerHTML = stale ? '--' : `${rate.toFixed(1)}<small> mm/h</small>`;
+    set('cRainSub', rainParts.join(', ').replace(/^./, c => c.toUpperCase()) || ' ');
     set('cToday', `${r(data.tempdm)}/${r(data.tempdmin)}°`);
     set('cTodaySub', `High ${hhmm(data.tempdmt)}, low ${hhmm(data.tempdmint)}`);
 
