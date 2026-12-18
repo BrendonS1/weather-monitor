@@ -25,6 +25,7 @@ ENV/
 *.code-workspace
 
 # Node
+node_modules/
 query_page/node_modules/
 
 # OS
