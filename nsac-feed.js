@@ -203,6 +203,29 @@ function statsRows(html) {
     return rows;
 }
 
+// Since the 18 Dec redesign the station's month, year and all-time wind maxima
+// read 1.944x their earlier values (27.8 -> 54.0 kts for 1 Dec), the factor
+// between m/s and knots, while today's max still matches the live readings.
+// Work out which units the table is in from the all-time record, whose value
+// and date are known; if a new record has been set, fall back to plausibility.
+const MS_TO_KTS = 1.94384;
+const KNOWN_RECORD = { kts: 49.6, date: '17/09/24' };
+const MAX_PLAUSIBLE_KTS = 75; // well above anything North Shore has logged
+function windStatsFactor(allTime) {
+    const v = allTime && allTime.value;
+    if (v == null || !(v > 0)) return { factor: null, reason: 'unknown: no all-time wind max' };
+    const near = (a, b) => Math.abs(a / b - 1) < 0.03;
+    if (allTime.when === KNOWN_RECORD.date) {
+        if (near(v, KNOWN_RECORD.kts)) return { factor: 1, reason: 'kts' };
+        if (near(v, KNOWN_RECORD.kts * MS_TO_KTS)) return { factor: 1 / MS_TO_KTS, reason: 'converted: knots counted as m/s' };
+        return { factor: null, reason: `unknown: all-time max ${v} on ${allTime.when}` };
+    }
+    // A new all-time record: trust it unless it is implausible in knots but fine once converted.
+    if (v <= MAX_PLAUSIBLE_KTS) return { factor: 1, reason: 'kts (new record)' };
+    if (v / MS_TO_KTS <= MAX_PLAUSIBLE_KTS) return { factor: 1 / MS_TO_KTS, reason: 'converted: implausible in kts' };
+    return { factor: null, reason: `unknown: all-time max ${v}` };
+}
+
 // "07:49" on the sample date -> "YYYYMMDDhhmm", the old feed's timestamp style.
 function stampToday(when, t) {
     const m = String(when).match(/^(\d{1,2}):(\d{2})$/);
@@ -259,10 +282,16 @@ function toMetData(html, statsHtml = html, now = Date.now()) {
     const s = statsRows(statsHtml);
     const cell = (row, col, part = 0) => ((s[row] || [])[col] || [])[part] || {};
     put('winddm', cell('wind', 0).value);
-    // Not windmm/windym: since the 18 Dec redesign the station's month, year and
-    // all-time wind maxima are 1.944x what they were a week earlier (an m/s to
-    // knots conversion applied twice), while today's max still matches the live
-    // readings. The site falls back to its own logged maxima when these are absent.
+    // Month and year wind maxima, corrected if the table is off by the m/s to
+    // knots factor (see windStatsFactor). Left out if the units can't be told.
+    const wf = windStatsFactor(cell('wind', 3));
+    if (wf.factor != null) {
+        const fix = (v) => v == null ? null : Math.round(v * wf.factor * 10) / 10;
+        put('windmm', fix(cell('wind', 1).value));
+        put('windym', fix(cell('wind', 2).value));
+        put('windall', fix(cell('wind', 3).value));
+    }
+    out.windstatsunits = wf.reason;
     put('tempdm', cell('temp', 0, 0).value);
     put('tempdmin', cell('temp', 0, 1).value);
     put('tempmm', cell('temp', 1, 0).value);
@@ -358,6 +387,6 @@ async function buildLegacy(targetUrl) {
 }
 
 module.exports = {
-    legacyBuilder, buildLegacy, toMetData, toNotice, toCamInfo, weatherLinkRain,
+    legacyBuilder, buildLegacy, toMetData, toNotice, toCamInfo, weatherLinkRain, windStatsFactor,
     sampleTime, LIVE_URL, STATS_URL, WEATHERLINK_URL,
 };
