@@ -13,6 +13,7 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 import requests
 import hashlib
+import json
 import time
 import logging
 import os
@@ -219,6 +220,40 @@ class WeatherMonitor:
         )
         return data_count
     
+    READING_KEYS = ('currYYYY', 'currMM', 'currDD', 'currhh', 'currmm', 'currss')
+
+    def reading_time(self, content):
+        """The station's own reading time, e.g. '2026-12-19 07:56:00', or None"""
+        try:
+            data = json.loads(content)
+            parts = [str(data[k]) for k in self.READING_KEYS]
+        except (ValueError, KeyError, TypeError):
+            return None
+        return '{}-{}-{} {}:{}:{}'.format(*parts)
+
+    def is_same_reading(self, reading):
+        """True if the latest stored capture is the same station reading.
+
+        The rebuilt feed only has minute resolution, and figures that come from
+        other pages (statistics, WeatherLink rain) can change within a minute,
+        which used to store two rows for one reading and double-count it.
+        """
+        if not reading:
+            return False
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        cursor.execute('''
+            SELECT concat_ws(' ',
+                concat_ws('-', raw_content->>'currYYYY', raw_content->>'currMM', raw_content->>'currDD'),
+                concat_ws(':', raw_content->>'currhh', raw_content->>'currmm', raw_content->>'currss'))
+            FROM weather_data
+            ORDER BY id DESC
+            LIMIT 1
+        ''')
+        row = cursor.fetchone()
+        conn.close()
+        return bool(row) and row[0] == reading
+
     def run_once(self):
         """Run a single check"""
         logger.info("Checking for new data...")
@@ -233,6 +268,11 @@ class WeatherMonitor:
         
         if self.is_duplicate(content_hash):
             logger.info("No changes detected (duplicate content)")
+            return False
+
+        reading = self.reading_time(content)
+        if self.is_same_reading(reading):
+            logger.info(f"Same station reading as last capture ({reading}), not stored again")
             return False
         
         self.store_data(content)

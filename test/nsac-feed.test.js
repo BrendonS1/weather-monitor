@@ -31,6 +31,11 @@ test('first layout (11 Dec 2026): everything on the live fragment', () => {
     assert.equal(d.thb0press, 1004);
     assert.equal(d.rain0rate, 3.2);
     assert.equal(d.rainds, 8.8);
+    assert.equal(d.windmm, 27.8, 'first layout was already in knots');
+    assert.equal(d.windym, 38.3);
+    assert.equal(d.windstatsunits, 'kts');
+    assert.equal(d.stationstats.earliest, '03/09/19');
+    assert.deepEqual(d.stationstats.wind.today, { max: { value: 11.6, when: '07:49' } });
     assert.equal(d.tempdm, 21.3);
     assert.equal(d.tempdmint, '202612120802');
     assert.equal(d.pressmmin, 1007);
@@ -62,7 +67,19 @@ test('second layout (18 Dec 2026): live fragment plus /statistics', () => {
     assert.equal(d.rain0rate, 0);
     assert.equal(d.rainds, 0);
     assert.equal(d.winddm, 9.5);
-    assert.equal(d.windmm, undefined, 'month wind max is left out (station units problem)');
+    // The table says 54.0 and 74.4: knots treated as m/s. Converted back.
+    assert.equal(d.windmm, 27.8);
+    assert.equal(d.windym, 38.3);
+    assert.equal(d.windall, 49.6);
+    assert.equal(d.windstatsunits, 'converted: knots counted as m/s');
+    assert.equal(d.wind0avgdir, 288); // 269°M + 19
+    assert.deepEqual(d.stationstats.wind.month, { max: { value: 27.8, when: '01/12' } });
+    assert.deepEqual(d.stationstats.wind.all, { max: { value: 49.6, when: '17/09/24' } });
+    assert.deepEqual(d.stationstats.temp.today, { max: { value: 20.7, when: '07:53' }, min: { value: 18.1, when: '03:48' } });
+    assert.deepEqual(d.stationstats.press.all, { max: { value: 1041, when: '08/10/22' }, min: { value: 972, when: '14/02/23' } });
+    assert.deepEqual(d.stationstats.hum.year, { max: { value: 100, when: '21/04' }, min: { value: 32, when: '24/09' } });
+    assert.equal(d.stationstats.lastrain, '202612162212');
+    assert.equal(d.stationstats.earliest, '03/09/19');
     assert.equal(d.tempdm, 20.7);
     assert.equal(d.tempdmin, 18.1);
     assert.equal(d.tempdmt, '202612190753');
@@ -95,6 +112,17 @@ test('a reading taken just before midnight keeps the previous date', () => {
 
 test('an unrecognised page is an error, not empty data', () => {
     assert.throws(() => feed.toMetData('<html><body>Down for maintenance</body></html>'), /not recognised/);
+});
+
+test('wind statistics units are worked out from the all-time record', () => {
+    const f = (value, when) => feed.windStatsFactor({ value, when });
+    assert.equal(f(49.6, '17/09/24').factor, 1);
+    assert.ok(Math.abs(f(96.4, '17/09/24').factor - 1 / 1.94384) < 1e-9);
+    assert.equal(f(60, '17/09/24').factor, null, 'same date, unexplained value: leave out');
+    assert.equal(f(52.0, '03/02/27').factor, 1, 'plausible new record');
+    assert.ok(f(101.1, '03/02/27').factor < 1, 'implausible new record is converted');
+    assert.equal(f(200, '03/02/27').factor, null);
+    assert.equal(f(null, '').factor, null);
 });
 
 test('WeatherLink rain total is used only when fresh and in mm', () => {

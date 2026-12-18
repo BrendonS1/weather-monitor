@@ -11,6 +11,32 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script>
+  // Colour theme: the visitor's saved choice, else the device setting. Shared with the other pages of this site.
+  (function () {
+    var key = 'nzne-theme', root = document.documentElement;
+    var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+    function saved() { try { var v = localStorage.getItem(key); return v === 'dark' || v === 'light' ? v : null; } catch (e) { return null; } }
+    function apply(theme) {
+      root.dataset.theme = theme;
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.content = theme === 'dark' ? '#0B5A2B' : '#007E33';
+      var btn = document.getElementById('themeToggle');
+      if (btn) btn.setAttribute('aria-label', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+    }
+    apply(saved() || (dark && dark.matches ? 'dark' : 'light'));
+    if (dark && dark.addEventListener) dark.addEventListener('change', function (e) { if (!saved()) apply(e.matches ? 'dark' : 'light'); });
+    document.addEventListener('DOMContentLoaded', function () {
+      apply(root.dataset.theme);
+      var btn = document.getElementById('themeToggle');
+      if (btn) btn.addEventListener('click', function () {
+        var next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem(key, next); } catch (e) {}
+        apply(next);
+      });
+    });
+  })();
+</script>
 <style>
   :root {
     --green: #007E33;
@@ -27,6 +53,35 @@
     --gust: #F08A00;
     --gust-fill: #FBD49E;
     --gust-text: #9A5200;
+    --accent: #007E33;     /* chart lines and the big wind figure */
+    --xwind: #C62828;
+    --runway-line: #3F4A44;
+    --banner-bg: #FDE7D2;
+    --banner-ink: #6B3A00;
+    color-scheme: light;
+  }
+  /* Dark theme: chosen with the header switch, or the device setting until then. The dial keeps its own colours. */
+  [data-theme="dark"] {
+    --green: #0B5A2B;
+    --green-dark: #6FD99A;
+    --green-bright: #2FBF68;
+    --paper: #1D2521;
+    --ground: #0F1412;
+    --panel: #161C19;
+    --tint: #1F2B25;
+    --line: #2C3832;
+    --ink: #E6ECE8;
+    --muted: #9FAEA6;
+    --runway: #4A5650;
+    --gust: #F5A23A;
+    --gust-fill: #5C4217;
+    --gust-text: #F5B45E;
+    --accent: #4CD483;
+    --xwind: #FF7A7A;
+    --runway-line: #A9B5AE;
+    --banner-bg: #3B2A14;
+    --banner-ink: #FFD7A8;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
@@ -56,13 +111,19 @@
   .masthead .status { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: #7CF0A6; display: inline-block; }
   .dot.off { background: #FFB4A8; }
+  .masthead .end { display: flex; align-items: center; gap: 16px; }
+  .theme-toggle { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 2px solid rgba(255,255,255,0.7); border-radius: 4px; background: transparent; color: #fff; cursor: pointer; }
+  .theme-toggle:hover { background: rgba(255,255,255,0.15); }
+  .theme-toggle svg { width: 22px; height: 22px; }
+  .theme-toggle .moon, [data-theme="dark"] .theme-toggle .sun { display: block; }
+  .theme-toggle .sun, [data-theme="dark"] .theme-toggle .moon { display: none; }
   .links { display: flex; flex-wrap: wrap; gap: 10px; }
   .links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border: 2px solid var(--green); border-radius: 4px; color: var(--green-dark); font-size: 16px; font-weight: 700; text-decoration: none; }
   .links a:hover { background: var(--green); color: #fff; }
 
   main.wrap { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; padding-bottom: 40px; }
   .metar { font-size: 18px; line-height: 1.3; background: var(--panel); border: 1px solid var(--line); padding: 12px 16px; border-radius: 6px; }
-  .banner { background: #FDE7D2; color: #6B3A00; padding: 12px 16px; border-radius: 4px; font-weight: 600; }
+  .banner { background: var(--banner-bg); color: var(--banner-ink); padding: 12px 16px; border-radius: 4px; font-weight: 600; }
 
   .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -70,7 +131,7 @@
   /* Wind */
   .instrument { display: block; width: 100%; max-width: 230px; margin: 0 auto; }
   .readout { text-align: center; display: flex; flex-direction: column; gap: 4px; }
-  .readout .big { font-size: 48px; line-height: 1; color: var(--green); }
+  .readout .big { font-size: 48px; line-height: 1; color: var(--accent); }
   .readout .big small { font-size: 22px; }
   .readout .gust { font-size: 17px; font-weight: 600; }
   .gusty { color: var(--gust-text); }
@@ -80,11 +141,15 @@
   .comp { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; }
   .comp strong { font-size: 22px; white-space: nowrap; }
   .comp .warn { color: var(--gust-text); }
+  .rwy-block { display: flex; flex-direction: column; gap: 8px; }
+  .rwy-block[hidden] { display: none; }
+  #rwyCross + #rwyMain:not([hidden]) { border-top: 1px solid var(--line); padding-top: 12px; }
 
   /* Conditions */
   .cond { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .cond > div { display: flex; flex-direction: column; gap: 2px; background: var(--paper); border-radius: 4px; padding: 10px 12px; }
   .cond .num { font-size: 28px; line-height: 1.15; }
+  .cond .num small { font-size: 16px; font-weight: 600; }
   .cond .sub { font-size: 14px; color: var(--muted); }
 
   /* Charts */
@@ -96,9 +161,9 @@
   figure svg { display: block; width: 100%; height: auto; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; font-weight: 600; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .sw-line { width: 16px; height: 3px; background: var(--green); display: inline-block; }
+  .sw-line { width: 16px; height: 3px; background: var(--accent); display: inline-block; }
   .sw-band { width: 16px; height: 9px; background: var(--gust-fill); display: inline-block; }
-  .sw-xw { width: 16px; height: 0; border-top: 2.5px dashed #C62828; display: inline-block; }
+  .sw-xw { width: 16px; height: 0; border-top: 2.5px dashed var(--xwind); display: inline-block; }
   .awib { background: var(--paper); padding: 12px 14px; border-radius: 4px; font-size: 16px; line-height: 1.5; }
   .freqs { display: flex; flex-wrap: wrap; gap: 12px 32px; }
   .freqs .num { font-size: 26px; }
@@ -177,7 +242,13 @@
       <h1>North Shore</h1>
       <span class="sub">NZNE weather station, elevation 212 ft</span>
     </div>
-    <span class="status"><span class="dot" id="liveDot"></span><span id="updated">Loading</span></span>
+    <div class="end">
+      <span class="status"><span class="dot" id="liveDot"></span><span id="updated">Loading</span></span>
+      <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch to dark mode">
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+      </button>
+    </div>
   </div>
 </header>
 
@@ -217,21 +288,37 @@
       <div class="readout">
         <p class="big num" id="windBig">&nbsp;</p>
         <p class="gust" id="windGust">&nbsp;</p>
-        <p class="lbl">Degrees magnetic, 2 minute average</p>
+        <p class="lbl">Degrees magnetic, 10 minute average</p>
       </div>
     </section>
 
     <section class="panel" aria-labelledby="rwy-h">
         <h2 id="rwy-h">Favoured runway</h2>
-        <div class="runway">
-          <span class="rwy-num num" id="rwyNum">--</span>
-          <div class="comp">
-            <span class="lbl" id="alongLbl">Headwind</span>
-            <span class="lbl">Crosswind</span>
-            <strong class="num" id="alongVal">--</strong>
-            <strong class="num" id="crossVal">--</strong>
-            <span class="lbl gusty" id="alongGust"></span>
-            <span class="lbl gusty" id="crossGust"></span>
+        <!-- 09/27 shows only when it has the best headwind; 03/21 is always shown. -->
+        <div class="rwy-block" id="rwyCross" hidden>
+          <div class="runway">
+            <span class="rwy-num num" data-f="num">--</span>
+            <div class="comp">
+              <span class="lbl" data-f="alongLbl">Headwind</span>
+              <span class="lbl">Crosswind</span>
+              <strong class="num" data-f="along">--</strong>
+              <strong class="num" data-f="cross">--</strong>
+              <span class="lbl gusty" data-f="alongGust"></span>
+              <span class="lbl gusty" data-f="crossGust"></span>
+            </div>
+          </div>
+        </div>
+        <div class="rwy-block" id="rwyMain">
+          <div class="runway">
+            <span class="rwy-num num" data-f="num" id="rwyNum">--</span>
+            <div class="comp">
+              <span class="lbl" data-f="alongLbl">Headwind</span>
+              <span class="lbl">Crosswind</span>
+              <strong class="num" data-f="along" id="alongVal">--</strong>
+              <strong class="num" data-f="cross" id="crossVal">--</strong>
+              <span class="lbl gusty" data-f="alongGust"></span>
+              <span class="lbl gusty" data-f="crossGust"></span>
+            </div>
           </div>
         </div>
         <p class="note">Expect turbulence and wind shear on the runway 21 approach in south to north-west winds.</p>
@@ -320,7 +407,7 @@
   </details>
 
   <nav class="links" aria-label="More">
-    <a href="/stats.html">Historic statistics</a>
+    <a href="/stats.html">Historical statistics</a>
     <a href="https://serve-frontend-production.up.railway.app/query_page/query.html">Query the database</a>
     <a href="/2/">Previous site</a>
   </nav>
@@ -342,6 +429,7 @@
   const RECORDS_API_URL = 'https://weather-monitor-wind-api-production.up.railway.app/api/records';
   const UPDATE_INTERVAL = 60000;
   const RUNWAYS = [{ id: '03', hdg: 30 }, { id: '21', hdg: 210 }];
+  const CROSS_RUNWAYS = [{ id: '09', hdg: 90 }, { id: '27', hdg: 270 }]; // only some aircraft can use 09/27
   const VARIATION = 19; // true to magnetic
 
   // Shares cache keys with the current site so a visit to either warms both.
@@ -457,7 +545,9 @@
 
     // Wind instrument
     const arrow = $('windArrow');
-    const range = stale ? null : dirRange(trendM.slice(0, 10));
+    let range = stale ? null : dirRange(trendM.slice(0, 10));
+    // "Varying 260° to 260°" says nothing, so only show a range that actually spans something.
+    if (range && fmtDir(range[0]) === fmtDir(range[1])) range = null;
     if (stale || avg < 1) {
       arrow.setAttribute('visibility', 'hidden');
       $('varArc').setAttribute('d', '');
@@ -481,23 +571,31 @@
     $('instrument').setAttribute('aria-label', stale ? 'Wind instrument, no current data'
       : `Wind from ${fmtDir(dirM)} degrees magnetic at ${avg} knots, gusts ${gust}` + (range ? `, varying ${fmtDir(range[0])} to ${fmtDir(range[1])}` : '') + ', drawn over runways 03/21 and 09/27');
 
-    // Favoured runway (03/21, the runway the current site uses)
-    if (stale) {
-      set('rwyNum', '--'); set('alongVal', '--'); set('crossVal', '--'); set('alongGust', ''); set('crossGust', '');
-    } else {
-      const best = RUNWAYS.map(rw => ({ ...rw, c: components(avg, dirM, rw.hdg), g: components(gust, dirM, rw.hdg) }))
-        .sort((a, b) => b.c.along - a.c.along)[0];
-      set('rwyNum', best.id);
-      const head = best.c.along >= 0;
-      set('alongLbl', head ? 'Headwind' : 'Tailwind');
-      set('alongVal', `${r(Math.abs(best.c.along))} kt`);
-      const side = best.c.cross >= 0 ? 'right' : 'left';
-      const xw = r(Math.abs(best.c.cross));
-      set('crossVal', xw === 0 ? '0 kt' : `${xw} kt ${side}`);
-      $('crossVal').classList.toggle('warn', xw > 10);
-      set('alongGust', gusting ? `${r(Math.abs(best.g.along))} in gusts` : '');
-      set('crossGust', gusting ? `${r(Math.abs(best.g.cross))} in gusts` : '');
-    }
+    // Favoured runway: the best of 03/21 as always, and 09/27 above it when that has more headwind.
+    const fillRwy = (block, rw) => {
+      const f = (name) => block.querySelector(`[data-f="${name}"]`);
+      if (!rw) {
+        ['num', 'along', 'cross'].forEach(n => { f(n).textContent = '--'; });
+        f('alongGust').textContent = ''; f('crossGust').textContent = '';
+        return;
+      }
+      f('num').textContent = rw.id;
+      f('alongLbl').textContent = rw.c.along >= 0 ? 'Headwind' : 'Tailwind';
+      f('along').textContent = `${r(Math.abs(rw.c.along))} kt`;
+      const xw = r(Math.abs(rw.c.cross));
+      f('cross').textContent = xw === 0 ? '0 kt' : `${xw} kt ${rw.c.cross >= 0 ? 'right' : 'left'}`;
+      f('cross').classList.toggle('warn', xw > 10);
+      f('alongGust').textContent = gusting ? `${r(Math.abs(rw.g.along))} in gusts` : '';
+      f('crossGust').textContent = gusting ? `${r(Math.abs(rw.g.cross))} in gusts` : '';
+    };
+    const score = (list) => list.map(rw => ({ ...rw, c: components(avg, dirM, rw.hdg), g: components(gust, dirM, rw.hdg) }))
+      .sort((a, b) => b.c.along - a.c.along)[0];
+    const main = stale ? null : score(RUNWAYS);
+    const cross = stale || avg < 1 ? null : score(CROSS_RUNWAYS);
+    const showCross = !!(cross && main && r(cross.c.along) > r(main.c.along));
+    $('rwyCross').hidden = !showCross;
+    if (showCross) fillRwy($('rwyCross'), cross);
+    fillRwy($('rwyMain'), main);
 
     // Conditions
     const dash = (v) => stale ? '--' : v;
@@ -514,10 +612,17 @@
       const da = pa + 118.8 * (temp - isa);
       set('cDA', `${(r(da / 50) * 50).toLocaleString('en-NZ')} ft`);
     } else set('cDA', '--');
-    set('cRain', `${data.rainds} mm`);
+    // Rain: the last 24 hours, with the rate while it's raining, otherwise when it last rained.
+    $('cRain').innerHTML = (data.rainds != null && data.rainds !== '') ? `${data.rainds}<small> mm</small>` : '--';
     let rainSub = '';
-    if (!stale && rate > 0) rainSub = `Raining ${rate.toFixed(1)} mm/h`;
-    else if (data.rainlast) rainSub = `Last rain ${parseInt(data.rainlast.substr(6, 2), 10)}/${parseInt(data.rainlast.substr(4, 2), 10)}`;
+    if (!stale && rate > 0) {
+      rainSub = `Raining ${rate.toFixed(1)} mm/h, ${rate < 2.5 ? 'light' : rate < 7.6 ? 'moderate' : 'heavy'}`;
+    } else if (data.rainlast) {
+      const lr = data.rainlast;
+      const today = lr.substr(0, 8) === `${data.currYYYY}${pad2(data.currMM)}${pad2(data.currDD)}`;
+      rainSub = today ? `Last rain today at ${lr.substr(8, 2)}:${lr.substr(10, 2)}`
+        : `Last rain ${parseInt(lr.substr(6, 2), 10)}/${parseInt(lr.substr(4, 2), 10)}`;
+    }
     set('cRainSub', rainSub || ' ');
     set('cToday', `${r(data.tempdm)}/${r(data.tempdmin)}°`);
     set('cTodaySub', `High ${hhmm(data.tempdmt)}, low ${hhmm(data.tempdmint)}`);
@@ -604,17 +709,21 @@
   const svgNS = 'http://www.w3.org/2000/svg';
   function el(tag, attrs, text) {
     const n = document.createElementNS(svgNS, tag);
-    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    // Theme colours (var(--…)) only work in style, not in SVG attributes.
+    for (const k in attrs) {
+      if ((k === 'fill' || k === 'stroke') && String(attrs[k]).startsWith('var(')) n.style[k] = attrs[k];
+      else n.setAttribute(k, attrs[k]);
+    }
     if (text != null) n.textContent = text;
     return n;
   }
   function axisLabels(svg, left, right) {
-    svg.append(el('text', { x: 0, y: H + 18, 'font-size': 11, fill: '#555F59' }, left));
-    svg.append(el('text', { x: W, y: H + 18, 'font-size': 11, fill: '#555F59', 'text-anchor': 'end' }, right));
+    svg.append(el('text', { x: 0, y: H + 18, 'font-size': 11, fill: 'var(--muted)' }, left));
+    svg.append(el('text', { x: W, y: H + 18, 'font-size': 11, fill: 'var(--muted)', 'text-anchor': 'end' }, right));
   }
   function yTick(svg, y, label, dashed) {
-    svg.append(el('line', { x1: 0, x2: W, y1: y, y2: y, stroke: '#D3DED7', 'stroke-width': 1, 'stroke-dasharray': dashed ? '3 4' : '' }));
-    svg.append(el('text', { x: -6, y: y + 4, 'font-size': 11, fill: '#555F59', 'text-anchor': 'end' }, label));
+    svg.append(el('line', { x1: 0, x2: W, y1: y, y2: y, stroke: 'var(--line)', 'stroke-width': 1, 'stroke-dasharray': dashed ? '3 4' : '' }));
+    svg.append(el('text', { x: -6, y: y + 4, 'font-size': 11, fill: 'var(--muted)', 'text-anchor': 'end' }, label));
   }
 
   function renderWindChart(h) {
@@ -633,14 +742,14 @@
     if (idx.length > 1) {
       const upper = idx.map(i => `${X(mins[i])},${Y(gusts[i])}`);
       const lower = idx.slice().reverse().map(i => `${X(mins[i])},${Y(avgs[i])}`);
-      svg.append(el('polygon', { points: upper.concat(lower).join(' '), fill: '#FBD49E' }));
-      svg.append(el('polyline', { points: idx.map(i => `${X(mins[i])},${Y(avgs[i])}`).join(' '), fill: 'none', stroke: '#007E33', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
+      svg.append(el('polygon', { points: upper.concat(lower).join(' '), fill: 'var(--gust-fill)' }));
+      svg.append(el('polyline', { points: idx.map(i => `${X(mins[i])},${Y(avgs[i])}`).join(' '), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
     }
     // Crosswind on the favoured runway (calculated by the database, as on the old site).
     const xws = (h.wind_xwind || []).map(Number);
     const xi = mins.map((_, i) => i).filter(i => isFinite(xws[i]));
     if (xi.length > 1) {
-      svg.append(el('polyline', { points: xi.map(i => `${X(mins[i])},${Y(Math.min(xws[i], top))}`).join(' '), fill: 'none', stroke: '#C62828', 'stroke-width': 2, 'stroke-dasharray': '5 3', 'stroke-linejoin': 'round' }));
+      svg.append(el('polyline', { points: xi.map(i => `${X(mins[i])},${Y(Math.min(xws[i], top))}`).join(' '), fill: 'none', stroke: 'var(--xwind)', 'stroke-width': 2, 'stroke-dasharray': '5 3', 'stroke-linejoin': 'round' }));
     }
     axisLabels(svg, `${r(span)} min ago`, 'Now');
     const last = idx[idx.length - 1];
@@ -663,21 +772,21 @@
     const Y = (v) => (H * (hi - v) / (hi - lo)).toFixed(1);
     const n = trendM.length;
     const X = (i) => (W * (1 - i / Math.max(1, n - 1))).toFixed(1); // index 0 is now
-    svg.append(el('rect', { x: 0, y: 0, width: W, height: H, fill: '#E3EEE6' }));
+    svg.append(el('rect', { x: 0, y: 0, width: W, height: H, fill: 'var(--tint)' }));
     // Runway headings inside the window
     [['03', 30], ['09', 90], ['21', 210], ['27', 270]].forEach(([id, hdg]) => {
       const u = mean + relAngle(hdg, mean);
       if (u < lo || u > hi) return;
       const y = +Y(u);
-      svg.append(el('line', { x1: 0, x2: W, y1: y, y2: y, stroke: '#3F4A44', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }));
-      svg.append(el('text', { x: W - 4, y: y - 5, 'font-size': 11, 'font-weight': 700, fill: '#3F4A44', 'text-anchor': 'end' }, 'Runway ' + id));
+      svg.append(el('line', { x1: 0, x2: W, y1: y, y2: y, stroke: 'var(--runway-line)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }));
+      svg.append(el('text', { x: W - 4, y: y - 5, 'font-size': 11, 'font-weight': 700, fill: 'var(--runway-line)', 'text-anchor': 'end' }, 'Runway ' + id));
     });
     const step = half > 90 ? 60 : 30;
     for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
       const lab = String(((v % 360) + 360) % 360 || 360).padStart(3, '0');
-      svg.append(el('text', { x: -6, y: +Y(v) + 4, 'font-size': 11, fill: '#555F59', 'text-anchor': 'end' }, lab));
+      svg.append(el('text', { x: -6, y: +Y(v) + 4, 'font-size': 11, fill: 'var(--muted)', 'text-anchor': 'end' }, lab));
     }
-    unwrapped.forEach((u, i) => svg.append(el('circle', { cx: X(i), cy: Y(u), r: 4, fill: '#007E33' })));
+    unwrapped.forEach((u, i) => svg.append(el('circle', { cx: X(i), cy: Y(u), r: 4, fill: 'var(--accent)' })));
     axisLabels(svg, `${n - 1} min ago`, 'Now');
     const rg = dirRange(trendM);
     svg.setAttribute('aria-label', `Wind direction over the last ${n - 1} minutes` + (rg ? `, between ${fmtDir(rg[0])} and ${fmtDir(rg[1])} degrees magnetic` : ''));
@@ -715,9 +824,9 @@
     const Y = (v) => (H * (hi - v) / (hi - lo)).toFixed(1);
     const stepV = hi - lo > 8 ? 4 : hi - lo > 4 ? 2 : 1;
     for (let v = Math.ceil(lo / stepV) * stepV; v <= hi; v += stepV) yTick(svg, +Y(v), v, true);
-    svg.append(el('polyline', { points: ok.map(i => `${X(hrs[i])},${Y(vals[i])}`).join(' '), fill: 'none', stroke: '#007E33', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
+    svg.append(el('polyline', { points: ok.map(i => `${X(hrs[i])},${Y(vals[i])}`).join(' '), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
     const li = ok.reduce((a, b) => hrs[a] < hrs[b] ? a : b);
-    svg.append(el('circle', { cx: X(hrs[li]), cy: Y(vals[li]), r: 4.5, fill: '#007E33' }));
+    svg.append(el('circle', { cx: X(hrs[li]), cy: Y(vals[li]), r: 4.5, fill: 'var(--accent)' }));
     axisLabels(svg, `${r(span)} h ago`, 'Now');
     set('pressCap', `Pressure, last ${r(span)} hours (hPa)`);
     svg.setAttribute('aria-label', `Pressure over the last ${r(span)} hours, from ${vmin.toFixed(1)} to ${vmax.toFixed(1)} hectopascals, now ${vals[li].toFixed(1)}`);
