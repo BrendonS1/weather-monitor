@@ -255,6 +255,9 @@ function toMetData(html, statsHtml = html, now = Date.now()) {
     const range = String(val('10 min delta') || '').match(/(\d+)\s*v\s*(\d+)/i)
         || decode(html).match(/Varying\s+(\d+)°?\s*[–-]\s*(\d+)°?/i);
     if (range) { put('wind0dirmin10', toTrue(+range[1])); put('wind0dirmax10', toTrue(+range[2])); }
+    // Ten-minute average direction, from the dial's description (second layout only).
+    const avgDir = html.match(/aria-label="Wind from (\d+) degrees magnetic, 10 minute average/);
+    if (avgDir) put('wind0avgdir', toTrue(+avgDir[1]));
 
     // Temperature and dew point: separate tiles (first layout) or "21 / 18 °C" (second).
     const td = nums(val('temp / dew point'));
@@ -317,6 +320,35 @@ function toMetData(html, statsHtml = html, now = Date.now()) {
     if (lr) {
         const yyyy = lr[5].length === 2 ? '20' + lr[5] : lr[5];
         out.rainlast = `${yyyy}${pad2(lr[4])}${pad2(lr[3])}${pad2(lr[1])}${lr[2]}`;
+    }
+
+    // The station's whole statistics table, with dates, for the stats page:
+    // { wind: { today: { max: { value, when } }, month: …, year: …, all: … }, temp: { today: { max, min } … } … }
+    // Wind figures carry the same units correction as windmm/windym above.
+    const cols = ['today', 'month', 'year', 'all'];
+    const table = {};
+    for (const row of ['wind', 'temp', 'press', 'hum']) {
+        if (!s[row]) continue;
+        table[row] = {};
+        cols.forEach((col, i) => {
+            const parts = s[row][i] || [];
+            const entry = {};
+            ['max', 'min'].forEach((kind, j) => {
+                const p = parts[j];
+                if (!p || p.value == null) return;
+                let value = p.value;
+                if (row === 'wind' && i > 0) {
+                    if (wf.factor == null) return;
+                    value = Math.round(value * wf.factor * 10) / 10;
+                }
+                entry[kind] = { value, when: p.when };
+            });
+            if (Object.keys(entry).length) table[row][col] = entry;
+        });
+    }
+    const earliest = decode(statsHtml).match(/Earliest data\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/);
+    if (Object.keys(table).length) {
+        out.stationstats = { ...table, lastrain: out.rainlast || null, earliest: earliest ? earliest[1] : null };
     }
     return out;
 }

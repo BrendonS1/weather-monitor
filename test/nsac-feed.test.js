@@ -34,6 +34,8 @@ test('first layout (11 Dec 2026): everything on the live fragment', () => {
     assert.equal(d.windmm, 27.8, 'first layout was already in knots');
     assert.equal(d.windym, 38.3);
     assert.equal(d.windstatsunits, 'kts');
+    assert.equal(d.stationstats.earliest, '03/09/19');
+    assert.deepEqual(d.stationstats.wind.today, { max: { value: 11.6, when: '07:49' } });
     assert.equal(d.tempdm, 21.3);
     assert.equal(d.tempdmint, '202612120802');
     assert.equal(d.pressmmin, 1007);
@@ -70,6 +72,14 @@ test('second layout (18 Dec 2026): live fragment plus /statistics', () => {
     assert.equal(d.windym, 38.3);
     assert.equal(d.windall, 49.6);
     assert.equal(d.windstatsunits, 'converted: knots counted as m/s');
+    assert.equal(d.wind0avgdir, 288); // 269°M + 19
+    assert.deepEqual(d.stationstats.wind.month, { max: { value: 27.8, when: '01/12' } });
+    assert.deepEqual(d.stationstats.wind.all, { max: { value: 49.6, when: '17/09/24' } });
+    assert.deepEqual(d.stationstats.temp.today, { max: { value: 20.7, when: '07:53' }, min: { value: 18.1, when: '03:48' } });
+    assert.deepEqual(d.stationstats.press.all, { max: { value: 1041, when: '08/10/22' }, min: { value: 972, when: '14/02/23' } });
+    assert.deepEqual(d.stationstats.hum.year, { max: { value: 100, when: '21/04' }, min: { value: 32, when: '24/09' } });
+    assert.equal(d.stationstats.lastrain, '202612162212');
+    assert.equal(d.stationstats.earliest, '03/09/19');
     assert.equal(d.tempdm, 20.7);
     assert.equal(d.tempdmin, 18.1);
     assert.equal(d.tempdmt, '202612190753');

@@ -42,8 +42,13 @@ yr AS (
         CASE WHEN u.sea_press_hpa BETWEEN 900 AND 1100 THEN u.sea_press_hpa END AS press,
         CASE WHEN u.wind_max_10   BETWEEN 0 AND 150    THEN u.wind_max_10   END AS gust,
         u.rain_total - LAG(u.rain_total) OVER (ORDER BY u.device_utc_ts)      AS rain_delta
-    FROM weather_update u, bounds b
-    WHERE u.device_utc_ts >= b.year_start
+    FROM (
+        -- One row per station reading: some minutes were stored twice in Dec 2026.
+        SELECT DISTINCT ON (u.device_utc_ts) u.*
+        FROM weather_update u, bounds b
+        WHERE u.device_utc_ts >= b.year_start
+        ORDER BY u.device_utc_ts, u.update_id DESC
+    ) u
 )
 SELECT
     b.month_start,
@@ -128,10 +133,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/wind-history') {
         try {
             const result = await pool.query(
-                `SELECT device_utc_ts, wind_avg, wind_max_10, wind_xwind
+                `SELECT DISTINCT ON (device_utc_ts) device_utc_ts, wind_avg, wind_max_10, wind_xwind
                  FROM weather_update
                  WHERE device_utc_ts >= NOW() - INTERVAL '60 minutes'
-                 ORDER BY device_utc_ts ASC`
+                 ORDER BY device_utc_ts ASC, update_id DESC`
             );
 
             const timestamps = result.rows.map(r => r.device_utc_ts);
@@ -149,10 +154,10 @@ const server = http.createServer(async (req, res) => {
     } else if (req.method === 'GET' && pathname === '/api/pressure-history') {
         try {
             const result = await pool.query(
-                `SELECT device_utc_ts, sea_press_hpa
+                `SELECT DISTINCT ON (device_utc_ts) device_utc_ts, sea_press_hpa
                  FROM weather_update
                  WHERE device_utc_ts >= NOW() - INTERVAL '12 hours'
-                 ORDER BY device_utc_ts ASC`
+                 ORDER BY device_utc_ts ASC, update_id DESC`
             );
 
             const timestamps = result.rows.map(r => r.device_utc_ts);
@@ -178,12 +183,12 @@ const server = http.createServer(async (req, res) => {
     } else if (req.method === 'GET' && pathname === '/api/runway-timeline') {
         try {
             const result = await pool.query(
-                `SELECT device_utc_ts, wind_rwy_fav, wind_avg
+                `SELECT DISTINCT ON (device_utc_ts) device_utc_ts, wind_rwy_fav, wind_avg
                  FROM weather_update
                  WHERE device_utc_ts >= NOW() - INTERVAL '7 days'
                    AND wind_rwy_fav IS NOT NULL
                    AND wind_avg IS NOT NULL
-                 ORDER BY device_utc_ts ASC`
+                 ORDER BY device_utc_ts ASC, update_id DESC`
             );
 
             const timestamps = result.rows.map(r => r.device_utc_ts);
@@ -212,7 +217,7 @@ const server = http.createServer(async (req, res) => {
                             WHEN wind_dir_deg_mag >= 247.5 AND wind_dir_deg_mag < 292.5 THEN 'W'
                             WHEN wind_dir_deg_mag >= 292.5 AND wind_dir_deg_mag < 337.5 THEN 'NW'
                         END AS sector,
-                        COUNT(*)::integer AS count
+                        COUNT(DISTINCT device_utc_ts)::integer AS count
                      FROM weather_update
                      WHERE device_utc_ts >= NOW() - $1::interval
                        AND wind_dir_deg_mag IS NOT NULL
@@ -223,7 +228,7 @@ const server = http.createServer(async (req, res) => {
 
             function runwayQ(interval) {
                 return pool.query(
-                    `SELECT wind_rwy_fav AS runway, COUNT(*)::integer AS count
+                    `SELECT wind_rwy_fav AS runway, COUNT(DISTINCT device_utc_ts)::integer AS count
                      FROM weather_update
                      WHERE device_utc_ts >= NOW() - $1::interval
                        AND wind_rwy_fav IS NOT NULL
