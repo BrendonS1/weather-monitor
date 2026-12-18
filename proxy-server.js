@@ -221,10 +221,12 @@ const server = http.createServer((req, res) => {
 
     console.log(`Proxying request to: ${targetUrl}`);
 
-    // Fetch the data from the target URL
-    const protocol = targetUrl.startsWith('https') ? https : http;
-    
-    protocol.get(targetUrl, (proxyRes) => {
+    // Fetch the data from the target URL. The station site now redirects http
+    // to https, and this proxy doesn't follow redirects, so go straight to https.
+    const fetchUrl = targetUrl.replace(/^http:\/\/weather\.nsac\.co\.nz\//, 'https://weather.nsac.co.nz/');
+    const protocol = fetchUrl.startsWith('https') ? https : http;
+
+    protocol.get(fetchUrl, (proxyRes) => {
         // Collect raw bytes for every response. Joining text chunks as strings
         // can split multi-byte characters (macrons in place names).
         const chunks = [];

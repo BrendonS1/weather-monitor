@@ -1,39 +1,45 @@
-// Rebuilds the old weather.nsac.co.nz data files from the station's new web page.
+// Rebuilds the old weather.nsac.co.nz data files from the station's web pages.
 //
 // In December 2026 weather.nsac.co.nz was rebuilt as an HTTPS ASP.NET site and
 // the plain data files (NEmetData.txt, awibexport.txt, cams/CamInfo.txt) were
-// removed. The only machine-friendly view left is the live fragment the page
-// refreshes itself from, https://weather.nsac.co.nz/?handler=Live, which is HTML.
+// removed. What is left is HTML:
+//   /?handler=Live  the live fragment the page refreshes itself from each minute
+//   /statistics     the highs and lows table
 //
-// This module reads that fragment and produces JSON in the same shape as the
-// old files, so the site, the traffic map and the database monitor keep working
-// unchanged. Keys the new page doesn't publish are simply left out, except
+// This module reads those pages and produces JSON in the same shape as the old
+// files, so the site, the traffic map and the database monitor keep working
+// unchanged. Keys the pages don't publish are simply left out, except
 // rain0total, which comes from the station's WeatherLink data (see below).
+//
+// The site has been redesigned more than once, so values are found by their
+// on-page labels rather than by exact markup. Both the first (11 Dec) and second
+// (18 Dec) layouts are understood; see the test file for samples of each.
 
 const https = require('https');
 
-const LIVE_URL = 'https://weather.nsac.co.nz/?handler=Live';
+const SITE = 'https://weather.nsac.co.nz';
+const LIVE_URL = SITE + '/?handler=Live';
+const STATS_URL = SITE + '/statistics';
 // Same station's WeatherLink widget data. Used only for the running rain total,
-// which the club page doesn't publish. Unofficial endpoint, so it's optional:
+// which the club pages don't publish. Unofficial endpoint, so it's optional:
 // if it fails or goes stale the feed is built without it.
 const WEATHERLINK_URL = 'https://www.weatherlink.com/embeddablePage/getData/1f656e0f238e42d59f0a6e5534af8cb2';
 const WEATHERLINK_MAX_AGE = 15 * 60 * 1000;
-const VARIATION = 19; // NZNE, degrees east. The new page shows magnetic; the old feed was true.
+const VARIATION = 19; // NZNE, degrees east. The pages show magnetic; the old feed was true.
+const TZ = 'Pacific/Auckland';
 
 // Old URLs (as the clients still request them) -> builder.
 const LEGACY = {
-    'http://weather.nsac.co.nz/NEmetData.txt': toMetData,
-    'http://weather.nsac.co.nz/awibexport.txt': toNotice,
-    'http://weather.nsac.co.nz/cams/CamInfo.txt': toCamInfo,
+    'http://weather.nsac.co.nz/NEmetData.txt': 'metdata',
+    'http://weather.nsac.co.nz/awibexport.txt': 'notice',
+    'http://weather.nsac.co.nz/cams/CamInfo.txt': 'caminfo',
 };
 
 function legacyBuilder(targetUrl) {
     try {
         const u = new URL(targetUrl);
-        u.search = '';
         // Accept http or https spellings of the old files.
-        const key = 'http://' + u.host + u.pathname;
-        return LEGACY[key] || null;
+        return LEGACY['http://' + u.host + u.pathname] || null;
     } catch {
         return null;
     }
@@ -67,10 +73,10 @@ function decode(s) {
         .replace(/<[^>]*>/g, ' ')
         .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
         .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d))
-        .replace(/&nbsp;/g, ' ')
+        .replace(/&nbsp;/g, ' ').replace(/&middot;/g, '·')
         .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
         .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-        .replace(/[\s ]+/g, ' ')
+        .replace(/[\s\u00a0]+/g, ' ')
         .trim();
 }
 
@@ -78,24 +84,60 @@ function num(s) {
     const m = String(s == null ? '' : s).match(/-?\d+(?:\.\d+)?/);
     return m ? Number(m[0]) : null;
 }
+function nums(s) {
+    return (String(s == null ? '' : s).match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+}
 
 const pad2 = (n) => String(n).padStart(2, '0');
 const toTrue = (mag) => mag == null ? null : ((mag + VARIATION) % 360 + 360) % 360;
+const norm = (label) => decode(label).toLowerCase().replace(/[*:]/g, '').replace(/\s+/g, ' ').trim();
 
-// The detail tiles: <span class="wvalue">4 kts</span><br>Current Wind
-function tiles(html) {
+// Every labelled value on the page, as { label: { value, sub } }. Understands:
+//   first layout:  <span class="wvalue">4 kts</span><br>Current Wind
+//   second layout: <h2 class="field__label">Rain</h2><p class="field__value">0.0 mm/hr</p><p class="field__sub">…</p>
+//                  <dt>10 min avg</dt><dd>5</dd>
+function labelled(html) {
     const out = {};
-    const re = /<span class="wvalue">([\s\S]*?)<\/span>\s*<br\s*\/?>([^<]*)</g;
-    let m;
-    while ((m = re.exec(html))) out[decode(m[2]).toLowerCase()] = decode(m[1]);
+    const add = (label, value, sub) => {
+        const k = norm(label);
+        if (k && !(k in out)) out[k] = { value: decode(value), sub: sub == null ? '' : decode(sub) };
+    };
+    for (const m of html.matchAll(/<span class="wvalue">([\s\S]*?)<\/span>\s*<br\s*\/?>([^<]*)</g)) add(m[2], m[1]);
+    for (const m of html.matchAll(/class="field__label"[^>]*>([\s\S]*?)<\/h\d>\s*<p class="field__value"[^>]*>([\s\S]*?)<\/p>(?:\s*<p class="field__sub"[^>]*>([\s\S]*?)<\/p>)?/g)) add(m[1], m[2], m[3]);
+    for (const m of html.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/g)) add(m[1], m[2]);
     return out;
 }
 
-// "Details at NZDT 0802 12/12/2026" -> local date and time parts
-function sampleTime(html) {
-    const m = html.match(/Details at\s+\w+\s+(\d{2})(\d{2})\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+// First label (exact, then by prefix) that the page has.
+function pick(fields, ...names) {
+    for (const n of names) if (fields[n]) return fields[n];
+    for (const n of names) {
+        const k = Object.keys(fields).find(key => key.startsWith(n));
+        if (k) return fields[k];
+    }
+    return null;
+}
+
+// Today's date in New Zealand as { YYYY, MM, DD }, optionally shifted by days.
+function nzDate(now, shiftDays = 0) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-NZ', {
+        timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date(now + shiftDays * 86400e3)).map(p => [p.type, p.value]));
+    return { YYYY: parts.year, MM: parts.month, DD: parts.day, hh: parts.hour, mm: parts.minute };
+}
+
+// The sample time. The first layout gave a date ("Details at NZDT 0802 12/12/2026");
+// the second gives only the time ("taken 0756 NZDT"), so the date is today in NZ,
+// or yesterday if that time would be in the future (a reading taken just before midnight).
+function sampleTime(html, now = Date.now()) {
+    let m = html.match(/Details at\s+\w+\s+(\d{2})(\d{2})\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (m) return { hh: m[1], mm: m[2], DD: pad2(m[3]), MM: pad2(m[4]), YYYY: m[5] };
+    m = decode(html).match(/\btaken\s+(\d{2}):?(\d{2})\s+NZ[DS]T\b/i) || decode(html).match(/\bAt\s+(\d{2}):?(\d{2})\s+NZ[DS]T\b/);
     if (!m) return null;
-    return { hh: m[1], mm: m[2], DD: pad2(m[3]), MM: pad2(m[4]), YYYY: m[5] };
+    const today = nzDate(now);
+    const late = (+m[1]) * 60 + (+m[2]) > (+today.hh) * 60 + (+today.mm) + 5;
+    const d = late ? nzDate(now, -1) : today;
+    return { hh: m[1], mm: m[2], DD: d.DD, MM: d.MM, YYYY: d.YYYY };
 }
 
 // Wind charts are inline SVG on fixed axes. Read the gridline labels so a
@@ -106,17 +148,18 @@ function chartSeries(html, label, pointsFrom) {
     const end = html.indexOf('</svg>', start);
     const svg = html.slice(start, end < 0 ? undefined : end);
 
-    // Value axis: <text class="axis" x="431" y="166.7" ...>10</text> (labels to the right)
-    const yTicks = [...svg.matchAll(/<text class="axis" x="4\d\d(?:\.\d+)?" y="([\d.]+)"[^>]*>([^<]*)<\/text>/g)]
-        .map(m => ({ px: +m[1], v: +m[2] })).filter(t => isFinite(t.v));
-    // Time axis: <text class="axis" x="355.8" y="246" ...>10</text> (minutes ago)
-    const xTicks = [...svg.matchAll(/<text class="axis" x="([\d.]+)" y="2[4-9]\d(?:\.\d+)?"[^>]*>([^<]*)<\/text>/g)]
-        .map(m => ({ px: +m[1], v: +m[2] })).filter(t => isFinite(t.v));
+    // Value axis labels sit to the right of the plot; time axis labels sit below it.
+    const ticks = [...svg.matchAll(/<text class="axis" x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]*)<\/text>/g)]
+        .map(m => ({ x: +m[1], y: +m[2], v: +m[3] })).filter(t => isFinite(t.v));
+    const rightX = Math.max(...ticks.map(t => t.x));
+    const bottomY = Math.max(...ticks.map(t => t.y));
+    const yTicks = ticks.filter(t => t.x === rightX).map(t => ({ px: t.y, v: t.v }));
+    const xTicks = ticks.filter(t => t.y === bottomY && t.x !== rightX).map(t => ({ px: t.x, v: t.v }));
     if (yTicks.length < 2 || xTicks.length < 2) return null;
 
-    const lin = (ticks) => {
-        const a = ticks.reduce((p, t) => t.v < p.v ? t : p);
-        const b = ticks.reduce((p, t) => t.v > p.v ? t : p);
+    const lin = (tk) => {
+        const a = tk.reduce((p, t) => t.v < p.v ? t : p);
+        const b = tk.reduce((p, t) => t.v > p.v ? t : p);
         const k = (b.v - a.v) / (b.px - a.px);
         return (px) => a.v + (px - a.px) * k;
     };
@@ -128,28 +171,34 @@ function chartSeries(html, label, pointsFrom) {
         const i = Math.round(xMin(x));
         if (i >= 0 && i <= 60) series[i] = yVal(y);
     }
-    // Drop the trailing run of nulls so an empty chart gives an empty array.
     while (series.length && series[series.length - 1] == null) series.pop();
     return series;
 }
 
 const polylinePoints = (svg) => [...svg.matchAll(/<polyline[^>]*points="([^"]*)"/g)]
     .flatMap(m => m[1].trim().split(/\s+/).map(p => p.split(',').map(Number)));
-const circlePoints = (svg) => [...svg.matchAll(/<circle[^>]*cx="([\d.]+)"[^>]*cy="([\d.]+)"/g)]
+const circlePoints = (svg) => [...svg.matchAll(/<circle class="trace"[^>]*cx="([\d.]+)"[^>]*cy="([\d.]+)"/g)]
     .map(m => [+m[1], +m[2]]);
 
-// Statistics table cells, e.g. "21.3 <small> at 00:00</small> <br /> 18.3 <small> at 08:02</small>"
+// Statistics table -> { wind|temp|press|hum: [today, month, year, all time] },
+// each cell a list of { value, when } (max first, then min).
 function statsRows(html) {
     const rows = {};
-    const body = (html.match(/<table class="statsTable">([\s\S]*?)<\/table>/) || [])[1] || '';
+    const body = (html.match(/<table class="stats(?:Table)?"[^>]*>([\s\S]*?)<\/table>/) || [])[1] || '';
     for (const tr of body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
-        const cells = [...tr[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(c => c[1]);
+        const cells = [...tr[1].matchAll(/<t([hd])[^>]*>([\s\S]*?)<\/t[hd]>/g)].map(c => c[2]);
         if (cells.length < 2) continue;
-        const name = decode(cells[0]).toLowerCase();
-        rows[name] = cells.slice(1).map(cell => cell.split(/<br\s*\/?>/).map(part => ({
-            value: num(part.replace(/<small>[\s\S]*?<\/small>/g, '')),
-            when: decode((part.match(/<small>([\s\S]*?)<\/small>/) || [])[1] || '').replace(/^at\s+/, ''),
-        })));
+        const name = norm(cells[0]);
+        const key = /^(wind|kts)/.test(name) ? 'wind' : /^temp/.test(name) ? 'temp'
+            : /^press/.test(name) ? 'press' : /^hum/.test(name) ? 'hum' : null;
+        if (!key) continue;
+        rows[key] = cells.slice(1).map(cell => {
+            // Second layout: one <span class="stats__value"> per figure. First: figures split by <br>.
+            const parts = /stats__num/.test(cell)
+                ? [...cell.matchAll(/<span class="stats__num">([^<]*)<\/span>\s*(?:<small>([\s\S]*?)<\/small>)?/g)].map(m => [m[1], m[2]])
+                : cell.split(/<br\s*\/?>/).map(p => [p.replace(/<small>[\s\S]*?<\/small>/g, ''), (p.match(/<small>([\s\S]*?)<\/small>/) || [])[1]]);
+            return parts.map(([v, w]) => ({ value: num(decode(v)), when: decode(w || '').replace(/^at\s+/, '') }));
+        });
     }
     return rows;
 }
@@ -162,67 +211,80 @@ function stampToday(when, t) {
 
 // ---------- builders ----------
 
-function toMetData(html) {
-    const t = sampleTime(html);
-    if (!t) throw new Error('Station page layout not recognised: no "Details at" time');
-    const v = tiles(html);
+function toMetData(html, statsHtml = html, now = Date.now()) {
+    const t = sampleTime(html, now);
+    if (!t) throw new Error('Station page layout not recognised: no reading time found');
+    const f = labelled(html);
     const out = {
         currYYYY: t.YYYY, currMM: t.MM, currDD: t.DD, currhh: t.hh, currmm: t.mm, currss: '00',
-        mbsystemtimezone: 'Pacific/Auckland',
+        mbsystemtimezone: TZ,
         source: LIVE_URL,
     };
     const put = (key, value) => { if (value != null && isFinite(value)) out[key] = value; };
+    const val = (...names) => (pick(f, ...names) || {}).value;
 
-    put('wind0wind', num(v['current wind']));
-    put('wind0avgwind', num(v['10 min average']));
-    put('wind0windmax10', num(v['10 min max']));
-    put('wind0windmax60', num(v['60 min max']));
-    put('wind0dir', toTrue(num(v['direction'])));
-    const delta = String(v['10 min delta'] || '').match(/(\d+)\s*v\s*(\d+)/i);
-    if (delta) { put('wind0dirmin10', toTrue(+delta[1])); put('wind0dirmax10', toTrue(+delta[2])); }
+    put('wind0wind', num(val('current wind', 'now')));
+    put('wind0avgwind', num(val('10 min average', '10 min avg')));
+    put('wind0windmax10', num(val('10 min max')));
+    put('wind0windmax60', num(val('60 min max')));
+    put('wind0dir', toTrue(num(val('direction', 'wind °m'))));
+    // Ten-minute direction range: "200v230" (first layout) or "Varying 270°–280°" (second).
+    const range = String(val('10 min delta') || '').match(/(\d+)\s*v\s*(\d+)/i)
+        || decode(html).match(/Varying\s+(\d+)°?\s*[–-]\s*(\d+)°?/i);
+    if (range) { put('wind0dirmin10', toTrue(+range[1])); put('wind0dirmax10', toTrue(+range[2])); }
 
-    put('th0temp', num(v['temp']));
-    put('th0dew', num(v['dp']));
-    put('th0hum', num(v['hum']));
-    put('thb0seapress', num(v['msl hpa']));
-    put('thb0press', num(v['actual hpa']));
-    put('rain0rate', num(v['rain rate']));
-    // The new page gives rain over the last 24 hours, not since midnight.
-    put('rainds', num(v['24h rain']));
-    put('rain24h', num(v['24h rain']));
+    // Temperature and dew point: separate tiles (first layout) or "21 / 18 °C" (second).
+    const td = nums(val('temp / dew point'));
+    put('th0temp', td.length ? td[0] : num(val('temp')));
+    put('th0dew', td.length > 1 ? td[1] : num(val('dp', 'dew point')));
+    put('th0hum', num(val('hum', 'humidity')));
+    put('thb0seapress', num(val('msl hpa', 'msl')));
+    put('thb0press', num(val('actual hpa', 'actual pressure')));
+
+    // Rain: rate, and rain over the last 24 hours (not since midnight).
+    const rain = pick(f, 'rain');
+    const rate = rain && /mm\/hr/.test(rain.value) ? num(rain.value) : num(val('rain rate'));
+    put('rain0rate', rate);
+    const day = rain && /mm in 24/.test(rain.sub) ? num(rain.sub) : num(val('24h rain'));
+    put('rainds', day);
+    put('rain24h', day);
 
     const round1 = (x) => x == null ? null : Math.round(x * 10) / 10;
     const wind = chartSeries(html, 'Wind Strength last 60 minutes', polylinePoints);
     if (wind) out.windtrend = wind.map(round1);
     const dir = chartSeries(html, 'Wind Direction last 60 minutes', circlePoints);
-    if (dir) out.winddirtrend = dir.map(d => d == null ? null : Math.round(toTrue(Math.round(d)) || 360));
+    if (dir) out.winddirtrend = dir.map(d => d == null ? null : (toTrue(Math.round(d)) || 360));
 
-    // Historical statistics: columns are Today, This Mth, This Yr, All Time.
-    const s = statsRows(html);
+    // Historical statistics: columns are Today, This month, This year, All time.
+    const s = statsRows(statsHtml);
     const cell = (row, col, part = 0) => ((s[row] || [])[col] || [])[part] || {};
-    put('winddm', cell('kts max', 0).value);
-    put('windmm', cell('kts max', 1).value);
-    put('windym', cell('kts max', 2).value);
-    put('tempdm', cell('temp max °c min', 0, 0).value);
-    put('tempdmin', cell('temp max °c min', 0, 1).value);
-    put('tempmm', cell('temp max °c min', 1, 0).value);
-    put('tempmmin', cell('temp max °c min', 1, 1).value);
-    put('tempym', cell('temp max °c min', 2, 0).value);
-    put('tempymin', cell('temp max °c min', 2, 1).value);
-    put('pressdm', cell('press max min', 0, 0).value);
-    put('pressdmin', cell('press max min', 0, 1).value);
-    put('pressmm', cell('press max min', 1, 0).value);
-    put('pressmmin', cell('press max min', 1, 1).value);
-    put('pressym', cell('press max min', 2, 0).value);
-    put('pressymin', cell('press max min', 2, 1).value);
-    put('humdm', cell('hum% max min', 0, 0).value);
-    put('humdmin', cell('hum% max min', 0, 1).value);
-    out.tempdmt = stampToday(cell('temp max °c min', 0, 0).when, t);
-    out.tempdmint = stampToday(cell('temp max °c min', 0, 1).when, t);
-    out.winddmt = stampToday(cell('kts max', 0).when, t);
+    put('winddm', cell('wind', 0).value);
+    // Not windmm/windym: since the 18 Dec redesign the station's month, year and
+    // all-time wind maxima are 1.944x what they were a week earlier (an m/s to
+    // knots conversion applied twice), while today's max still matches the live
+    // readings. The site falls back to its own logged maxima when these are absent.
+    put('tempdm', cell('temp', 0, 0).value);
+    put('tempdmin', cell('temp', 0, 1).value);
+    put('tempmm', cell('temp', 1, 0).value);
+    put('tempmmin', cell('temp', 1, 1).value);
+    put('tempym', cell('temp', 2, 0).value);
+    put('tempymin', cell('temp', 2, 1).value);
+    put('pressdm', cell('press', 0, 0).value);
+    put('pressdmin', cell('press', 0, 1).value);
+    put('pressmm', cell('press', 1, 0).value);
+    put('pressmmin', cell('press', 1, 1).value);
+    put('pressym', cell('press', 2, 0).value);
+    put('pressymin', cell('press', 2, 1).value);
+    put('humdm', cell('hum', 0, 0).value);
+    put('humdmin', cell('hum', 0, 1).value);
+    if (s.temp) {
+        out.tempdmt = stampToday(cell('temp', 0, 0).when, t);
+        out.tempdmint = stampToday(cell('temp', 0, 1).when, t);
+    }
+    if (s.wind) out.winddmt = stampToday(cell('wind', 0).when, t);
 
     // "Last rain 08:02 on 12/12/26" -> "202612120802"
-    const lr = html.match(/Last rain\s*<span>\s*(\d{1,2}):(\d{2})\s+on\s+(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+    const lr = decode(statsHtml).match(/Last rain\s*(\d{1,2}):(\d{2})\s+on\s+(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
     if (lr) {
         const yyyy = lr[5].length === 2 ? '20' + lr[5] : lr[5];
         out.rainlast = `${yyyy}${pad2(lr[4])}${pad2(lr[3])}${pad2(lr[1])}${lr[2]}`;
@@ -231,18 +293,30 @@ function toMetData(html) {
 }
 
 function toNotice(html) {
-    const block = (html.match(/<div class="noticeText[^"]*">([\s\S]*?)<\/div>/) || [])[1] || '';
+    const block = (html.match(/<div class="(?:noticeText|notice__text)[^"]*">([\s\S]*?)<\/div>/) || [])[1] || '';
     const text = [...block.matchAll(/<p>([\s\S]*?)<\/p>/g)].map(p => decode(p[1])).filter(Boolean).join(' ')
-        // The station splits web addresses at the dots ("gopreflight. co. nz"); join them back up.
+        // The station has split web addresses at the dots ("gopreflight. co. nz"); join them back up.
         .replace(/(\w)\.\s+(co|com|org|net|govt)\.\s+(nz|au)\b/gi, '$1.$2.$3');
     return { NoticeText: text };
 }
 
-// The new page shows no camera images ("currently unavailable") and has no
-// camera index. Report no cameras rather than an error, so the page simply
-// shows its cameras-unavailable note.
-function toCamInfo() {
-    return { TimeStamp: null, Cameras: [] };
+// Cameras: <a class="cam__link" href="/cams/east?v=1797620186" data-cam="East">
+//            <img class="cam__img" src="/cams/east/thumbnail?v=1797620186" …>
+// The v= number is the picture's Unix time. Names are relative to /cams/, the
+// way the old CamInfo.txt gave them, so the site's existing code builds the URLs.
+function toCamInfo(html) {
+    const cams = [];
+    let newest = 0;
+    for (const m of html.matchAll(/(<a class="cam__link"[^>]*>)\s*<img[^>]*src="\/cams\/([^"?]+)/g)) {
+        const [, link, lo] = m;
+        const href = link.match(/href="\/cams\/([^"?]+)(?:\?v=(\d+))?"/);
+        if (!href) continue;
+        const [, hi, v] = href;
+        const name = (link.match(/data-cam="([^"]*)"/) || [])[1];
+        cams.push({ CamName: decode(name || hi), HiResName: hi, LoResName: lo });
+        if (v) newest = Math.max(newest, +v * 1000);
+    }
+    return { TimeStamp: newest ? new Date(newest).toISOString() : null, Cameras: cams };
 }
 
 // WeatherLink's seasonalRain -> rain0total, the running total the database
@@ -258,17 +332,22 @@ function weatherLinkRain(json, now = Date.now()) {
 }
 
 async function buildLegacy(targetUrl) {
-    const builder = legacyBuilder(targetUrl);
-    if (!builder) return null;
-    if (builder !== toMetData) {
-        return JSON.stringify(builder(await fetchText(LIVE_URL + '&_=' + Date.now())));
-    }
-    const [club, wl] = await Promise.allSettled([
-        fetchText(LIVE_URL + '&_=' + Date.now()),
+    const kind = legacyBuilder(targetUrl);
+    if (!kind) return null;
+    const bust = '&_=' + Date.now();
+    if (kind === 'notice') return JSON.stringify(toNotice(await fetchText(LIVE_URL + bust)));
+    if (kind === 'caminfo') return JSON.stringify(toCamInfo(await fetchText(LIVE_URL + bust)));
+
+    const [live, stats, wl] = await Promise.allSettled([
+        fetchText(LIVE_URL + bust),
+        fetchText(STATS_URL + '?_=' + Date.now()),
         fetchText(WEATHERLINK_URL),
     ]);
-    if (club.status === 'rejected') throw club.reason;
-    const out = toMetData(club.value);
+    if (live.status === 'rejected') throw live.reason;
+    // The live fragment held the statistics in the first layout; the second has a separate page.
+    const statsHtml = stats.status === 'fulfilled' ? stats.value : live.value;
+    if (stats.status === 'rejected') console.warn('Station statistics unavailable:', stats.reason.message);
+    const out = toMetData(live.value, statsHtml);
     try {
         if (wl.status === 'rejected') throw wl.reason;
         out.rain0total = weatherLinkRain(wl.value);
@@ -278,4 +357,7 @@ async function buildLegacy(targetUrl) {
     return JSON.stringify(out);
 }
 
-module.exports = { legacyBuilder, buildLegacy, toMetData, toNotice, toCamInfo, weatherLinkRain, LIVE_URL, WEATHERLINK_URL };
+module.exports = {
+    legacyBuilder, buildLegacy, toMetData, toNotice, toCamInfo, weatherLinkRain,
+    sampleTime, LIVE_URL, STATS_URL, WEATHERLINK_URL,
+};
