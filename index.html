@@ -316,7 +316,7 @@
   <details class="panel">
     <summary>About this station</summary>
     <p>The sensors sit on the runway 21 windsock mast, about 65 m east of the threshold. The AWIB on 130.45 MHz broadcasts time, wind, gusts, MSL pressure, temperature, dew point and other messages. Report AWIB issues to the flight office or North Shore Base on 118.00 MHz.</p>
-    <p>Turbulence and wind shear can be expected in south-west to north-west winds on the runway 21 approach, including mechanical turbulence from nearby buildings and trees. More about operating here: <a href="http://www.northshoreairport.co.nz/arriving-by-aircraft/" target="_blank" rel="noopener">Arriving at North Shore Airport</a>. Station details: <a href="http://weather.nsac.co.nz/NEmetinf.htm" target="_blank" rel="noopener">station information</a>.</p>
+    <p>Turbulence and wind shear can be expected in south-west to north-west winds on the runway 21 approach, including mechanical turbulence from nearby buildings and trees. More about operating here: <a href="http://www.northshoreairport.co.nz/arriving-by-aircraft/" target="_blank" rel="noopener">Arriving at North Shore Airport</a>. Station details: <a href="https://weather.nsac.co.nz/" target="_blank" rel="noopener">station information</a>.</p>
   </details>
 
   <nav class="links" aria-label="More">
@@ -526,13 +526,16 @@
     lastStation = data;
     $('hTmaxD').innerHTML = `${r(data.tempdm)}°<small>${hhmm(data.tempdmt)}</small>`;
     $('hTminD').innerHTML = `${r(data.tempdmin)}°<small>${hhmm(data.tempdmint)}</small>`;
-    set('hTmaxM', `${r(data.tempmm)}°`);
-    set('hTmaxY', `${r(data.tempym)}°`);
-    set('hWD', `${data.winddm}`);
-    set('hWM', `${data.windmm}`);
-    set('hRD', `${data.rainds}`);
-    set('hRM', data.rainms == null ? '–' : `${data.rainms}`); // not on the station's new page
-    set('hPD', `${r(data.pressdm)}/${r(data.pressdmin)}`);
+    // The station's pages don't carry every figure (month rain, month wind),
+    // so missing ones show a dash and fillFromLog() supplies what it can.
+    const has = (v) => v != null && v !== '';
+    set('hTmaxM', has(data.tempmm) ? `${r(data.tempmm)}°` : '–');
+    set('hTmaxY', has(data.tempym) ? `${r(data.tempym)}°` : '–');
+    set('hWD', has(data.winddm) ? `${data.winddm}` : '–');
+    set('hWM', has(data.windmm) ? `${data.windmm}` : '–');
+    set('hRD', has(data.rainds) ? `${data.rainds}` : '–');
+    set('hRM', has(data.rainms) ? `${data.rainms}` : '–');
+    set('hPD', has(data.pressdm) ? `${r(data.pressdm)}/${r(data.pressdmin)}` : '–');
     fillFromLog();
 
     // Direction chart uses the per-minute trend in this payload
@@ -757,7 +760,7 @@
       cam.Cameras.forEach(c => {
         const a = document.createElement('a');
         a.className = 'cam cam-live';
-        a.href = 'http://weather.nsac.co.nz/cams/' + encodeURIComponent(c.HiResName);
+        a.href = 'https://weather.nsac.co.nz/cams/' + encodeURIComponent(c.HiResName);
         a.target = '_blank'; a.rel = 'noopener';
         const img = document.createElement('img');
         img.src = PROXY_URL + encodeURIComponent('http://weather.nsac.co.nz/cams/' + c.LoResName) + '&_=' + Date.now();
