@@ -130,6 +130,18 @@
 
   /* Wind */
   .instrument { display: block; width: 100%; max-width: 230px; margin: 0 auto; }
+  /* Dark theme dial: a dark-grey face a step lighter than the panel, soft green markings,
+     and a lighter runway so it still reads. Light theme keeps the colours in the markup. */
+  [data-theme="dark"] .dial-face { fill: #26302B; }
+  [data-theme="dark"] .dial-tick { stroke: #7FD9A3; }
+  [data-theme="dark"] .dial-letters { fill: #9BE3B6; }
+  [data-theme="dark"] .dial-rwy2 { fill: #45514A; }
+  [data-theme="dark"] .dial-rwy2-text { fill: #D5DDD8; }
+  [data-theme="dark"] .dial-rwy { fill: #6A7770; }
+  [data-theme="dark"] .dial-rwy-line { stroke: #E6ECE8; }
+  [data-theme="dark"] .dial-arc { stroke: #F5A23A; }
+  [data-theme="dark"] .dial-arrow { fill: #4CD483; }
+  [data-theme="dark"] .dial-arrow-shaft { stroke: #4CD483; }
   .readout { text-align: center; display: flex; flex-direction: column; gap: 4px; }
   .readout .big { font-size: 48px; line-height: 1; color: var(--accent); }
   .readout .big small { font-size: 22px; }
@@ -260,28 +272,28 @@
     <div class="col">
     <section class="panel" aria-label="Wind">
       <svg class="instrument" viewBox="0 0 320 320" role="img" id="instrument" aria-label="Wind instrument">
-        <circle cx="160" cy="160" r="150" fill="#E3EEE6"/>
-        <circle cx="160" cy="160" r="140" fill="none" stroke="#00662A" stroke-width="8" stroke-dasharray="1.2 23.235" opacity="0.45"/>
-        <circle cx="160" cy="160" r="140" fill="none" stroke="#00662A" stroke-width="14" stroke-dasharray="2.4 70.904"/>
-        <g font-size="14" font-weight="700" fill="#00662A" text-anchor="middle" dominant-baseline="middle">
+        <circle class="dial-face" cx="160" cy="160" r="150" fill="#E3EEE6"/>
+        <circle class="dial-tick" cx="160" cy="160" r="140" fill="none" stroke="#00662A" stroke-width="8" stroke-dasharray="1.2 23.235" opacity="0.45"/>
+        <circle class="dial-tick" cx="160" cy="160" r="140" fill="none" stroke="#00662A" stroke-width="14" stroke-dasharray="2.4 70.904"/>
+        <g class="dial-letters" font-size="14" font-weight="700" fill="#00662A" text-anchor="middle" dominant-baseline="middle">
           <text x="160" y="42">N</text><text x="278" y="160">E</text><text x="160" y="278">S</text><text x="42" y="160">W</text>
         </g>
         <g transform="rotate(90 160 160)">
-          <rect x="152" y="88" width="16" height="144" rx="2" fill="#B9C6BE"/>
-          <text x="160" y="222" text-anchor="middle" dominant-baseline="middle" font-size="10" font-weight="700" fill="#1A1A1A">09</text>
-          <text x="160" y="98" text-anchor="middle" dominant-baseline="middle" font-size="10" font-weight="700" fill="#1A1A1A" transform="rotate(180 160 98)">27</text>
+          <rect class="dial-rwy2" x="152" y="88" width="16" height="144" rx="2" fill="#B9C6BE"/>
+          <text x="160" y="222" text-anchor="middle" dominant-baseline="middle" class="dial-rwy2-text" font-size="10" font-weight="700" fill="#1A1A1A">09</text>
+          <text x="160" y="98" text-anchor="middle" dominant-baseline="middle" class="dial-rwy2-text" font-size="10" font-weight="700" fill="#1A1A1A" transform="rotate(180 160 98)">27</text>
         </g>
         <g transform="rotate(30 160 160)">
-          <rect x="149" y="52" width="22" height="216" rx="2" fill="#3F4A44"/>
-          <line x1="160" y1="76" x2="160" y2="244" stroke="#F3F6F4" stroke-width="1.5" stroke-dasharray="8 7"/>
+          <rect class="dial-rwy" x="149" y="52" width="22" height="216" rx="2" fill="#3F4A44"/>
+          <line class="dial-rwy-line" x1="160" y1="76" x2="160" y2="244" stroke="#F3F6F4" stroke-width="1.5" stroke-dasharray="8 7"/>
           <text x="160" y="258" text-anchor="middle" dominant-baseline="middle" font-size="11" font-weight="700" fill="#fff">03</text>
           <text x="160" y="62" text-anchor="middle" dominant-baseline="middle" font-size="11" font-weight="700" fill="#fff" transform="rotate(180 160 62)">21</text>
         </g>
-        <path id="varArc" d="" fill="none" stroke="#F08A00" stroke-width="7" stroke-linecap="round"/>
+        <path id="varArc" class="dial-arc" d="" fill="none" stroke="#F08A00" stroke-width="7" stroke-linecap="round"/>
         <g id="windArrow" style="transform-origin:160px 160px" visibility="hidden">
-          <circle cx="160" cy="16" r="5" fill="#007E33"/>
-          <line x1="160" y1="16" x2="160" y2="110" stroke="#007E33" stroke-width="5" stroke-linecap="round"/>
-          <polygon points="160,130 147,104 173,104" fill="#007E33"/>
+          <circle class="dial-arrow" cx="160" cy="16" r="5" fill="#007E33"/>
+          <line class="dial-arrow-shaft" x1="160" y1="16" x2="160" y2="110" stroke="#007E33" stroke-width="5" stroke-linecap="round"/>
+          <polygon class="dial-arrow" points="160,130 147,104 173,104" fill="#007E33"/>
         </g>
       </svg>
 
