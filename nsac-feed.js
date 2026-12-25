@@ -45,24 +45,34 @@ function legacyBuilder(targetUrl) {
     }
 }
 
+const FETCH_DEADLINE_MS = 10000; // short, so a dead station server falls back to WeatherLink quickly
+
 function fetchText(target) {
     return new Promise((resolve, reject) => {
+        let done = false;
+        const finish = (fn, value) => { if (!done) { done = true; clearTimeout(deadline); fn(value); } };
         const req = https.get(target, {
             headers: { 'User-Agent': 'nzne-weather-proxy', 'Cache-Control': 'no-cache' },
-            timeout: 20000,
+            timeout: FETCH_DEADLINE_MS,
         }, (res) => {
             const chunks = [];
             res.on('data', (c) => chunks.push(c));
+            res.on('error', (err) => finish(reject, err));
             res.on('end', () => {
                 if (res.statusCode < 200 || res.statusCode >= 300) {
-                    reject(new Error(`Upstream returned ${res.statusCode} for ${target}`));
+                    finish(reject, new Error(`Upstream returned ${res.statusCode} for ${target}`));
                     return;
                 }
-                resolve(Buffer.concat(chunks).toString('utf8'));
+                finish(resolve, Buffer.concat(chunks).toString('utf8'));
             });
         });
+        // A hard limit on the whole request: the socket timeout alone only notices silence.
+        const deadline = setTimeout(() => {
+            finish(reject, new Error(`Timed out fetching ${target}`));
+            req.destroy();
+        }, FETCH_DEADLINE_MS);
         req.on('timeout', () => req.destroy(new Error(`Timed out fetching ${target}`)));
-        req.on('error', reject);
+        req.on('error', (err) => finish(reject, err));
     });
 }
 
@@ -392,23 +402,132 @@ function weatherLinkRain(json, now = Date.now()) {
     return total;
 }
 
+// ---------- WeatherLink fallback ----------
+// When the club's page is down (it went offline on 23 Dec 2026) or its reading
+// is stale, the main reading comes from the station's WeatherLink widget data
+// instead. It is the same station but carries less: one wind speed and no
+// gusts, no trends, and no notice or records. `source` says which was used, so
+// the site can tell visitors.
+const ELEVATION_M = 64.6; // NZNE, 212 ft
+const STALE_MS = 20 * 60 * 1000;
+
+// Dew point from temperature and relative humidity (Magnus formula).
+function dewPoint(t, rh) {
+    const a = 17.62, b = 243.12, g = Math.log(rh / 100) + a * t / (b + t);
+    return Math.round(b * g / (a - g) * 10) / 10;
+}
+
+function toMetDataFromWeatherLink(json, now = Date.now()) {
+    const d = JSON.parse(json);
+    const when = Number(d.lastReceived);
+    if (!(now - when < STALE_MS)) throw new Error('WeatherLink data is stale');
+    if (d.windUnits && d.windUnits !== 'knots') throw new Error(`WeatherLink wind units are ${d.windUnits}`);
+    if (d.barometerUnits && d.barometerUnits !== 'hPa') throw new Error(`WeatherLink pressure units are ${d.barometerUnits}`);
+    if (d.tempUnits && !/C$/.test(d.tempUnits)) throw new Error(`WeatherLink temperature units are ${d.tempUnits}`);
+    if (d.rainUnits && d.rainUnits !== 'mm') throw new Error(`WeatherLink rain units are ${d.rainUnits}`);
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-NZ', {
+        timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date(when)).map(p => [p.type, p.value]));
+    const out = {
+        currYYYY: parts.year, currMM: parts.month, currDD: parts.day, currhh: parts.hour, currmm: parts.minute, currss: parts.second,
+        mbsystemtimezone: TZ,
+        source: 'weatherlink',
+    };
+    const put = (key, value) => { if (value != null && isFinite(value)) out[key] = value; };
+    const wind = num(d.wind);
+    put('wind0wind', wind);
+    put('wind0avgwind', wind);
+    put('wind0dir', num(d.windDirection)); // WeatherLink gives true heading, as the old feed did
+    const t = num(d.temperature), rh = num(d.humidity), sea = num(d.barometer);
+    put('th0temp', t);
+    put('th0hum', rh);
+    if (t != null && rh > 0) put('th0dew', dewPoint(t, rh));
+    put('thb0seapress', sea);
+    // Station pressure from sea-level pressure and the field elevation (standard atmosphere).
+    if (sea != null) put('thb0press', Math.round(sea * Math.pow(1 - 2.25577e-5 * ELEVATION_M, 5.25588) * 10) / 10);
+    put('rainds', num(d.rain));
+    put('rain0total', num(d.seasonalRain));
+    put('tempdm', num(d.hiTemp));
+    put('tempdmin', num(d.loTemp));
+    // The day's high and low times, as YYYYMMDDhhmm like the club feed.
+    const stamp = (ms) => {
+        if (!ms) return null;
+        const p = nzDate(Number(ms));
+        return `${p.YYYY}${p.MM}${p.DD}${p.hh}${p.mm}`;
+    };
+    if (stamp(d.hiTempDate) && stamp(d.loTempDate)) {
+        out.tempdmt = stamp(d.hiTempDate);
+        out.tempdmint = stamp(d.loTempDate);
+    }
+    // WeatherLink's gust is the day's highest, the same figure as winddm.
+    put('winddm', num(d.gust));
+    return out;
+}
+
+// The club reading's age, from its local date and time.
+function readingAge(out, now = Date.now()) {
+    const local = Date.UTC(+out.currYYYY, +out.currMM - 1, +out.currDD, +out.currhh, +out.currmm, +(out.currss || 0));
+    const nz = nzDate(now);
+    const nowLocal = Date.UTC(+nz.YYYY, +nz.MM - 1, +nz.DD, +nz.hh, +nz.mm);
+    return nowLocal - local;
+}
+
+const CLUB_RETRY_MS = 5 * 60 * 1000;
+let clubDownUntil = 0;
+
 async function buildLegacy(targetUrl) {
     const kind = legacyBuilder(targetUrl);
     if (!kind) return null;
     const bust = '&_=' + Date.now();
-    if (kind === 'notice') return JSON.stringify(toNotice(await fetchText(LIVE_URL + bust)));
-    if (kind === 'caminfo') return JSON.stringify(toCamInfo(await fetchText(LIVE_URL + bust)));
+    if (kind === 'notice' || kind === 'caminfo') {
+        // Only the club page has these; while it's down the proxy serves its last copy.
+        if (Date.now() < clubDownUntil) throw new Error('club site down, retrying shortly');
+        let html;
+        try {
+            html = await fetchText(LIVE_URL + bust);
+        } catch (err) {
+            clubDownUntil = Date.now() + CLUB_RETRY_MS;
+            throw err;
+        }
+        return JSON.stringify(kind === 'notice' ? toNotice(html) : toCamInfo(html));
+    }
 
-    const [live, stats, wl] = await Promise.allSettled([
-        fetchText(LIVE_URL + bust),
-        fetchText(STATS_URL + '?_=' + Date.now()),
-        fetchText(WEATHERLINK_URL),
-    ]);
-    if (live.status === 'rejected') throw live.reason;
-    // The live fragment held the statistics in the first layout; the second has a separate page.
-    const statsHtml = stats.status === 'fulfilled' ? stats.value : live.value;
-    if (stats.status === 'rejected') console.warn('Station statistics unavailable:', stats.reason.message);
-    const out = toMetData(live.value, statsHtml);
+    const settle = (p) => p.then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }));
+    const wlP = settle(fetchText(WEATHERLINK_URL));
+    // While the club site is known to be down, don't make every request wait for it to time out.
+    const skipClub = Date.now() < clubDownUntil;
+    const liveP = skipClub ? Promise.resolve({ status: 'rejected', reason: new Error('club site down, retrying shortly') }) : settle(fetchText(LIVE_URL + bust));
+    const statsP = skipClub ? liveP : settle(fetchText(STATS_URL + '?_=' + Date.now()));
+    const live = await liveP;
+    // Only wait for the statistics page if the live page answered.
+    const stats = live.status === 'fulfilled' ? await statsP : live;
+    const wl = await wlP;
+    let out = null, clubError = null;
+    try {
+        if (live.status === 'rejected') throw live.reason;
+        // The live fragment held the statistics in the first layout; the second has a separate page.
+        const statsHtml = stats.status === 'fulfilled' ? stats.value : live.value;
+        if (stats.status === 'rejected') console.warn('Station statistics unavailable:', stats.reason.message);
+        out = toMetData(live.value, statsHtml);
+        if (readingAge(out) > STALE_MS) throw new Error(`club reading is stale (${out.currhh}:${out.currmm} on ${out.currDD}/${out.currMM})`);
+    } catch (err) {
+        clubError = err;
+        // An unreachable or stale club site is retried after a few minutes.
+        if (!skipClub) clubDownUntil = Date.now() + CLUB_RETRY_MS;
+    }
+    if (clubError) {
+        // Fall back to WeatherLink; if that fails too, report the club's error.
+        if (wl.status === 'fulfilled') {
+            try {
+                const fb = toMetDataFromWeatherLink(wl.value);
+                console.warn(`Club page unavailable (${clubError.message}); using WeatherLink`);
+                return JSON.stringify(fb);
+            } catch (err) {
+                console.warn('WeatherLink fallback unavailable:', err.message);
+            }
+        }
+        throw clubError;
+    }
     try {
         if (wl.status === 'rejected') throw wl.reason;
         out.rain0total = weatherLinkRain(wl.value);
@@ -420,5 +539,5 @@ async function buildLegacy(targetUrl) {
 
 module.exports = {
     legacyBuilder, buildLegacy, toMetData, toNotice, toCamInfo, weatherLinkRain, windStatsFactor,
-    sampleTime, LIVE_URL, STATS_URL, WEATHERLINK_URL,
+    toMetDataFromWeatherLink, readingAge, dewPoint, sampleTime, LIVE_URL, STATS_URL, WEATHERLINK_URL,
 };

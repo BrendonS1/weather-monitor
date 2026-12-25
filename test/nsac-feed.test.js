@@ -139,3 +139,37 @@ test('old file URLs map to builders, others do not', () => {
     assert.equal(feed.legacyBuilder('http://weather.nsac.co.nz/cams/CamInfo.txt'), 'caminfo');
     assert.equal(feed.legacyBuilder('http://weather.nsac.co.nz/cams/east/thumbnail'), null);
 });
+
+test('WeatherLink fallback gives a reading in the old feed format', () => {
+    const json = fs.readFileSync(path.join(__dirname, 'fixtures/weatherlink-2026-12-25.json'), 'utf8');
+    const d = JSON.parse(json);
+    const now = d.lastReceived + 60e3;
+    const out = feed.toMetDataFromWeatherLink(json, now);
+    // 1798176260000 is 18:24:20 NZDT on 25 Dec 2026.
+    assert.deepEqual([out.currYYYY, out.currMM, out.currDD, out.currhh, out.currmm, out.currss], ['2026', '12', '25', '18', '24', '20']);
+    assert.equal(out.source, 'weatherlink');
+    assert.equal(out.mbsystemtimezone, 'Pacific/Auckland');
+    assert.equal(out.wind0avgwind, Number(d.wind));
+    assert.equal(out.wind0dir, d.windDirection);
+    assert.equal(out.th0temp, Number(d.temperature));
+    assert.equal(out.thb0seapress, Number(d.barometer));
+    assert.ok(out.thb0press < out.thb0seapress - 6 && out.thb0press > out.thb0seapress - 9, 'station pressure at 65 m');
+    assert.ok(out.th0dew < out.th0temp);
+    assert.equal(out.rain0total, Number(d.seasonalRain));
+    assert.match(out.tempdmt, /^202612\d{6}$/);
+    assert.equal(out.wind0windmax10, undefined, 'no 10 minute gust to give');
+    assert.throws(() => feed.toMetDataFromWeatherLink(json, d.lastReceived + 3600e3), /stale/);
+    assert.throws(() => feed.toMetDataFromWeatherLink(JSON.stringify({ ...d, windUnits: 'mph' }), now), /units/);
+});
+
+test('dew point matches the Magnus formula', () => {
+    assert.equal(feed.dewPoint(20, 50), 9.3);
+    assert.equal(feed.dewPoint(24, 54), 14.1);
+});
+
+test('club reading age is measured on the NZ clock', () => {
+    const now = Date.UTC(2026, 11, 25, 5, 30); // 18:30 NZDT
+    const at = (hh, mm, DD = '25') => feed.readingAge({ currYYYY: '2026', currMM: '12', currDD: DD, currhh: hh, currmm: mm, currss: '00' }, now);
+    assert.equal(at('18', '25'), 5 * 60e3);
+    assert.equal(at('14', '20', '23'), (2 * 24 * 60 + 4 * 60 + 10) * 60e3);
+});
